@@ -53,6 +53,7 @@ export default function useMonitorData({ onMessage } = {}) {
         case 'status_change':
         case 'service_update':
         case 'service_deleted':
+        case 'frequency_change':
           fetchServices()
           break
         case 'maintenance_change':

@@ -11,11 +11,23 @@ export const SERVICE_TYPES = Object.freeze({
   TCP: 'tcp'
 })
 
+export const FREQUENCY_LEVELS = Object.freeze({
+  NORMAL: 'normal',
+  MEDIUM: 'medium',
+  HIGH: 'high'
+})
+
 export const STATUS_STYLES = Object.freeze({
   [SERVICE_STATUS.UP]: { bg: '#d1fae5', text: '#065f46', dot: '#10b981', label: '正常运行' },
   [SERVICE_STATUS.DOWN]: { bg: '#fee2e2', text: '#991b1b', dot: '#ef4444', label: '服务故障' },
   [SERVICE_STATUS.MAINTENANCE]: { bg: '#fef3c7', text: '#92400e', dot: '#f59e0b', label: '维护中' },
   [SERVICE_STATUS.UNKNOWN]: { bg: '#f3f4f6', text: '#4b5563', dot: '#9ca3af', label: '未知' }
+})
+
+export const FREQUENCY_STYLES = Object.freeze({
+  [FREQUENCY_LEVELS.NORMAL]: { bg: '#dbeafe', text: '#1d4ed8', label: '正常频率' },
+  [FREQUENCY_LEVELS.MEDIUM]: { bg: '#fef3c7', text: '#92400e', label: '加速检测' },
+  [FREQUENCY_LEVELS.HIGH]: { bg: '#fee2e2', text: '#991b1b', label: '高频检测' }
 })
 
 export const WS_MESSAGE_TYPES = Object.freeze({
@@ -24,7 +36,8 @@ export const WS_MESSAGE_TYPES = Object.freeze({
   NEW_CHECK: 'new_check',
   MAINTENANCE_CHANGE: 'maintenance_change',
   SERVICE_UPDATE: 'service_update',
-  SERVICE_DELETED: 'service_deleted'
+  SERVICE_DELETED: 'service_deleted',
+  FREQUENCY_CHANGE: 'frequency_change'
 })
 
 export const AVAILABILITY_COLORS = Object.freeze({
@@ -39,4 +52,28 @@ export function getAvailabilityColor(availability, hasData = true) {
   if (availability >= 99) return AVAILABILITY_COLORS.GOOD
   if (availability >= 80) return AVAILABILITY_COLORS.WARN
   return AVAILABILITY_COLORS.BAD
+}
+
+export function getFrequencyStyle(level) {
+  return FREQUENCY_STYLES[level] || FREQUENCY_STYLES[FREQUENCY_LEVELS.NORMAL]
+}
+
+export function formatIntervalDisplay(frequency) {
+  if (!frequency) return null
+  const interval = frequency.currentInterval
+  const level = frequency.level
+  const style = getFrequencyStyle(level)
+  
+  let text = `检测中 · 每${interval}秒`
+  if (frequency.isAdjusting) {
+    text = `调整中 · 每${interval}秒 → ${frequency.targetInterval}秒`
+  }
+  
+  return {
+    text,
+    style,
+    isHighFrequency: frequency.isHighFrequency,
+    level,
+    interval
+  }
 }

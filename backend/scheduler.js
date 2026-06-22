@@ -2,23 +2,37 @@ const { checkService } = require('./checker')
 const storage = require('./storage')
 const status = require('./status')
 const notifier = require('./notifier')
+const frequencyManager = require('./frequencyManager')
 const { DEFAULT_CONFIG } = require('./constants')
 const { clamp } = require('./utils')
 
 const serviceTimers = new Map()
 const lastStatuses = new Map()
 
-function getInterval(service) {
+function getBaseInterval(service) {
   const seconds = clamp(
     Number(service.interval_seconds) || DEFAULT_CONFIG.DEFAULT_INTERVAL_SECONDS,
     DEFAULT_CONFIG.MIN_INTERVAL_SECONDS,
     86400
   )
-  return seconds * 1000
+  return seconds
+}
+
+function getInterval(service) {
+  const baseInterval = getBaseInterval(service)
+  const adaptiveInterval = frequencyManager.getCurrentInterval(service.id)
+  const finalInterval = adaptiveInterval !== null ? adaptiveInterval : baseInterval
+  return finalInterval * 1000
 }
 
 async function runCheck(service) {
+  if (!frequencyManager.canRunCheck(service.id)) {
+    console.log(`[Scheduler] Global frequency limit reached, skipping check for #${service.id}`)
+    return
+  }
+
   const timestamp = new Date().toISOString()
+  frequencyManager.recordCheckExecution(service.id)
 
   let isMaintenance = false
   try {
@@ -29,11 +43,12 @@ async function runCheck(service) {
   }
 
   const rawResult = await checkService(service)
+  const checkSuccess = isMaintenance ? true : rawResult.success
 
   const storedResult = {
     service_id: service.id,
     timestamp,
-    success: isMaintenance ? 1 : (rawResult.success ? 1 : 0),
+    success: checkSuccess ? 1 : 0,
     response_time_ms: rawResult.response_time_ms ?? null,
     error_message: isMaintenance ? null : (rawResult.error_message || null),
     status_code: rawResult.status_code ?? null,
@@ -46,9 +61,29 @@ async function runCheck(service) {
     console.error(`[Scheduler] DB insert error for ${service.name}:`, e.message)
   }
 
+  let frequencyChanged = false
+  try {
+    const freqResult = await frequencyManager.processCheckResult(
+      service.id,
+      checkSuccess,
+      isMaintenance
+    )
+    frequencyChanged = freqResult.changed
+
+    if (frequencyChanged) {
+      const timerEntry = serviceTimers.get(service.id)
+      if (timerEntry && timerEntry.service) {
+        updateServiceInterval(service.id, freqResult.interval)
+      }
+    }
+  } catch (e) {
+    console.error(`[Scheduler] Frequency adjustment error for ${service.name}:`, e.message)
+  }
+
   try {
     const summary = await status.getServiceSummary(service.id)
-    notifier.notifyNewCheck(service.id, storedResult, summary)
+    const frequencyInfo = frequencyManager.getFrequencyInfo(service.id)
+    notifier.notifyNewCheck(service.id, storedResult, summary, frequencyInfo)
 
     const previous = lastStatuses.get(service.id)
     if (previous !== summary.status) {
@@ -62,10 +97,32 @@ async function runCheck(service) {
   }
 }
 
+function updateServiceInterval(serviceId, newIntervalSeconds) {
+  const existing = serviceTimers.get(serviceId)
+  if (!existing) return
+
+  const newIntervalMs = newIntervalSeconds * 1000
+  if (existing.interval === newIntervalMs) return
+
+  clearInterval(existing.timer)
+
+  const timer = setInterval(() => {
+    runCheck(existing.service).catch(err => {
+      console.error(`[Scheduler] Check error for ${existing.service.name}:`, err.message)
+    })
+  }, newIntervalMs)
+
+  serviceTimers.set(serviceId, { ...existing, timer, interval: newIntervalMs })
+  console.log(`[Scheduler] Updated interval for service #${serviceId} to ${newIntervalSeconds}s`)
+}
+
 function startServiceCheck(service) {
   stopServiceCheck(service.id)
 
   if (!service.enabled) return
+
+  const baseInterval = getBaseInterval(service)
+  frequencyManager.initService(service.id, baseInterval)
 
   const interval = getInterval(service)
 
@@ -89,6 +146,7 @@ function stopServiceCheck(serviceId) {
     clearInterval(existing.timer)
     serviceTimers.delete(serviceId)
     lastStatuses.delete(serviceId)
+    frequencyManager.removeService(serviceId)
     console.log(`[Scheduler] Stopped monitoring service #${serviceId}`)
   }
 }
@@ -133,6 +191,18 @@ function listMonitoredIds() {
   return [...serviceTimers.keys()]
 }
 
+function getFrequencyInfo(serviceId) {
+  return frequencyManager.getFrequencyInfo(serviceId)
+}
+
+function getAllFrequencyStates() {
+  return frequencyManager.getAllStates()
+}
+
+function getGlobalFrequencyStats() {
+  return frequencyManager.getGlobalStats()
+}
+
 module.exports = {
   startAll,
   stopAll,
@@ -143,5 +213,9 @@ module.exports = {
   isMonitoring,
   listMonitoredIds,
   runCheck,
-  getInterval
+  getInterval,
+  getBaseInterval,
+  getFrequencyInfo,
+  getAllFrequencyStates,
+  getGlobalFrequencyStats
 }

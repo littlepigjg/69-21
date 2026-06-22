@@ -16,7 +16,8 @@ router.get('/services', async (req, res) => {
     for (const svc of services) {
       enriched.push({
         ...svc,
-        summary: await status.getServiceSummary(svc.id)
+        summary: await status.getServiceSummary(svc.id),
+        frequency: scheduler.getFrequencyInfo(svc.id)
       });
     }
     res.json(enriched);
@@ -32,8 +33,51 @@ router.get('/services/:id', async (req, res) => {
     if (!svc) return res.status(404).json({ error: 'Service not found' });
     res.json({
       ...svc,
-      summary: await status.getServiceSummary(svc.id)
+      summary: await status.getServiceSummary(svc.id),
+      frequency: scheduler.getFrequencyInfo(svc.id)
     });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/services/:id/frequency', async (req, res) => {
+  try {
+    const svc = await storage.services.getById(req.params.id);
+    if (!svc) return res.status(404).json({ error: 'Service not found' });
+    const frequencyInfo = scheduler.getFrequencyInfo(svc.id);
+    const logs = await storage.frequencyLogs.getByService(svc.id, parseInt(req.query.limit, 10) || 50);
+    res.json({
+      serviceId: svc.id,
+      frequency: frequencyInfo,
+      logs
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/frequency/stats', async (req, res) => {
+  try {
+    const stats = scheduler.getGlobalFrequencyStats();
+    const states = scheduler.getAllFrequencyStates();
+    res.json({
+      global: stats,
+      services: states
+    });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.get('/frequency/logs', async (req, res) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit, 10) || 100, 500);
+    const logs = await storage.frequencyLogs.getAll(limit);
+    res.json({ logs });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: e.message });

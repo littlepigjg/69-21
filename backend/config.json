@@ -5,5 +5,19 @@
   "dataRetentionDays": 30,
   "defaultCheckIntervalSeconds": 30,
   "defaultTimeoutMs": 5000,
-  "trendWindowHours": 24
+  "trendWindowHours": 24,
+  "adaptiveFrequency": {
+    "enabled": true,
+    "minIntervalSeconds": 5,
+    "mediumIntervalSeconds": 10,
+    "defaultIntervalSeconds": 30,
+    "failuresToMedium": 3,
+    "failuresToMin": 5,
+    "successesToRecover": 5,
+    "debounceChecks": 2,
+    "smoothTransition": true,
+    "transitionSteps": 3,
+    "globalMaxChecksPerMinute": 60,
+    "highFrequencyThresholdSeconds": 10
+  }
 }

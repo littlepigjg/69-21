@@ -91,9 +91,23 @@ async function initDB() {
   `);
   dirty = true;
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS frequency_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      service_id INTEGER NOT NULL,
+      old_interval_seconds INTEGER NOT NULL,
+      new_interval_seconds INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      metadata TEXT,
+      timestamp TEXT NOT NULL
+    )
+  `);
+  dirty = true;
+
   try {
     db.exec('CREATE INDEX IF NOT EXISTS idx_results_service_time ON check_results(service_id, timestamp)');
     db.exec('CREATE INDEX IF NOT EXISTS idx_maintenance_time ON maintenance_windows(start_time, end_time)');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_frequency_logs_service_time ON frequency_logs(service_id, timestamp)');
     dirty = true;
   } catch (e) {}
 
@@ -104,6 +118,7 @@ async function initDB() {
 async function cleanupOldData() {
   const cutoff = moment().subtract(config.dataRetentionDays, 'days').toISOString();
   db.run('DELETE FROM check_results WHERE timestamp < ?', [cutoff]);
+  db.run('DELETE FROM frequency_logs WHERE timestamp < ?', [cutoff]);
   dirty = true;
   saveDB();
 }
@@ -239,6 +254,29 @@ const maintenance = {
   }
 };
 
+const frequencyLogs = {
+  insert: async (log) => {
+    const res = run(
+      `INSERT INTO frequency_logs (service_id, old_interval_seconds, new_interval_seconds, reason, metadata, timestamp)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [log.service_id, log.old_interval_seconds, log.new_interval_seconds, log.reason, log.metadata, log.timestamp]
+    );
+    if (process.memoryUsage().heapUsed > 512 * 1024 * 1024) saveDB();
+    return res;
+  },
+  getByService: async (serviceId, limit = 100) =>
+    query('SELECT * FROM frequency_logs WHERE service_id = ? ORDER BY timestamp DESC LIMIT ?', [serviceId, limit]),
+  getByTimeRange: async (serviceId, from, to) =>
+    query('SELECT * FROM frequency_logs WHERE service_id = ? AND timestamp >= ? AND timestamp <= ? ORDER BY timestamp ASC', [serviceId, from, to]),
+  getAll: async (limit = 200) =>
+    query('SELECT * FROM frequency_logs ORDER BY timestamp DESC LIMIT ?', [limit]),
+  cleanupOld: async (cutoff) => {
+    run('DELETE FROM frequency_logs WHERE timestamp < ?', [cutoff]);
+    dirty = true;
+    saveDB();
+  }
+};
+
 process.on('beforeExit', saveDB);
 process.on('SIGINT', () => { saveDB(); process.exit(0); });
 process.on('SIGTERM', () => { saveDB(); process.exit(0); });
@@ -248,5 +286,6 @@ module.exports = {
   cleanupOldData,
   services,
   checkResults,
-  maintenance
+  maintenance,
+  frequencyLogs
 };

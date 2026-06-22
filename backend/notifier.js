@@ -45,7 +45,7 @@ function notifyStatusChange(serviceId, status, summary) {
   });
 }
 
-function notifyNewCheck(serviceId, result, summary) {
+function notifyNewCheck(serviceId, result, summary, frequencyInfo = null) {
   broadcast({
     type: 'new_check',
     serviceId,
@@ -58,6 +58,24 @@ function notifyNewCheck(serviceId, result, summary) {
       is_maintenance: result.is_maintenance
     },
     summary,
+    frequency: frequencyInfo,
+    timestamp: new Date().toISOString()
+  });
+}
+
+function notifyFrequencyChange(serviceId, data) {
+  broadcast({
+    type: 'frequency_change',
+    serviceId,
+    data: {
+      oldInterval: data.oldInterval,
+      newInterval: data.newInterval,
+      reason: data.reason,
+      level: data.level,
+      targetInterval: data.targetInterval,
+      baseInterval: data.baseInterval,
+      isAdjusting: data.isAdjusting
+    },
     timestamp: new Date().toISOString()
   });
 }
@@ -86,5 +104,6 @@ module.exports = {
   notifyStatusChange,
   notifyNewCheck,
   notifyMaintenanceChange,
-  notifyServiceUpdate
+  notifyServiceUpdate,
+  notifyFrequencyChange
 };

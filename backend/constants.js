@@ -24,7 +24,14 @@ const WS_MESSAGE_TYPES = Object.freeze({
   NEW_CHECK: 'new_check',
   MAINTENANCE_CHANGE: 'maintenance_change',
   SERVICE_UPDATE: 'service_update',
-  SERVICE_DELETED: 'service_deleted'
+  SERVICE_DELETED: 'service_deleted',
+  FREQUENCY_CHANGE: 'frequency_change'
+})
+
+const FREQUENCY_LEVELS = Object.freeze({
+  NORMAL: 'normal',
+  MEDIUM: 'medium',
+  HIGH: 'high'
 })
 
 const DEFAULT_CONFIG = Object.freeze({
@@ -51,6 +58,7 @@ module.exports = {
   SERVICE_TYPES,
   STATUS_STYLES,
   WS_MESSAGE_TYPES,
+  FREQUENCY_LEVELS,
   DEFAULT_CONFIG,
   ERROR_MESSAGES
 }

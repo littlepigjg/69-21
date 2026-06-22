@@ -6,6 +6,7 @@ import Modal from '../components/Modal.jsx'
 import MiniAvailabilityBars from '../components/MiniAvailabilityBars.jsx'
 import { AvailabilityTrendChart, HourSelector } from '../components/Charts.jsx'
 import { formatRelativeTime } from '../lib/utils'
+import { formatIntervalDisplay } from '../lib/constants'
 
 function ServiceCard({ service, onClick, selected }) {
   const statusColor = {
@@ -14,6 +15,7 @@ function ServiceCard({ service, onClick, selected }) {
 
   const avail = service.summary?.availability ?? 0
   const availColor = avail >= 99 ? '#059669' : avail >= 95 ? '#d97706' : '#dc2626'
+  const intervalDisplay = formatIntervalDisplay(service.frequency)
 
   return (
     <div
@@ -23,13 +25,31 @@ function ServiceCard({ service, onClick, selected }) {
         border: selected ? `2px solid ${statusColor}` : '2px solid transparent',
         boxShadow: selected ? `0 4px 20px ${statusColor}33` : '0 1px 3px rgba(0,0,0,0.06)',
         cursor: 'pointer', transition: 'all 0.2s',
-        minWidth: 280, flex: '1 1 320px'
+        minWidth: 280, flex: '1 1 320px',
+        outline: intervalDisplay?.isHighFrequency ? `2px solid #fbbf24` : 'none',
+        outlineOffset: intervalDisplay?.isHighFrequency ? '-2px' : '0'
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
-        <div>
-          <h3 style={{ fontSize: 16, fontWeight: 600, marginBottom: 4 }}>{service.name}</h3>
-          <div style={{ fontSize: 12, color: '#6b7280', fontFamily: 'monospace' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+            <h3 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{service.name}</h3>
+            {intervalDisplay?.isHighFrequency && (
+              <span
+                title="高频检测中，请注意性能影响"
+                style={{
+                  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                  width: 18, height: 18, borderRadius: '50%',
+                  background: '#fef3c7', color: '#92400e',
+                  fontSize: 11, fontWeight: 700,
+                  animation: 'pulse 2s infinite'
+                }}
+              >
+                ⚡
+              </span>
+            )}
+          </div>
+          <div style={{ fontSize: 12, color: '#6b7280', fontFamily: 'monospace', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
             {service.type.toUpperCase()} · {service.target}{service.type === 'tcp' && service.port ? `:${service.port}` : ''}
           </div>
         </div>
@@ -51,6 +71,24 @@ function ServiceCard({ service, onClick, selected }) {
         </div>
       </div>
 
+      {intervalDisplay && (
+        <div
+          style={{
+            display: 'inline-flex', alignItems: 'center', gap: 6,
+            padding: '4px 10px', borderRadius: 999,
+            background: intervalDisplay.style.bg,
+            color: intervalDisplay.style.text,
+            fontSize: 11, fontWeight: 500,
+            marginBottom: 12
+          }}
+        >
+          {intervalDisplay.isAdjusting && (
+            <span style={{ animation: 'spin 1s linear infinite' }}>⚙️</span>
+          )}
+          {intervalDisplay.text}
+        </div>
+      )}
+
       <MiniAvailabilityBars serviceId={service.id} />
 
       {service.summary?.lastCheck && (
@@ -64,15 +102,82 @@ function ServiceCard({ service, onClick, selected }) {
 
 function ServiceDetailPanel({ service, onClose }) {
   const [hours, setHours] = useState(24)
+  const intervalDisplay = formatIntervalDisplay(service.frequency)
 
   if (!service) return null
 
   return (
     <Modal title={`${service.name} - 详情`} onClose={onClose} width={960}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
         <StatusBadge status={service.summary?.status} size="lg" />
+        {intervalDisplay && (
+          <div
+            style={{
+              display: 'inline-flex', alignItems: 'center', gap: 8,
+              padding: '8px 16px', borderRadius: 999,
+              background: intervalDisplay.style.bg,
+              color: intervalDisplay.style.text,
+              fontSize: 13, fontWeight: 600
+            }}
+          >
+            {intervalDisplay.isHighFrequency && <span>⚡</span>}
+            {intervalDisplay.isAdjusting && <span style={{ animation: 'spin 1s linear infinite' }}>⚙️</span>}
+            {intervalDisplay.text}
+          </div>
+        )}
         <div style={{ flex: 1 }} />
       </div>
+
+      {service.frequency && (
+        <div style={{
+          background: '#f8fafc', borderRadius: 12, padding: 16,
+          marginBottom: 24, border: '1px solid #e2e8f0'
+        }}>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#1e293b', marginBottom: 12 }}>
+            动态检测频率
+          </div>
+          <div style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
+            gap: 12
+          }}>
+            <StatBox
+              label="当前间隔"
+              value={`${service.frequency.currentInterval}秒`}
+              highlight={service.frequency.isHighFrequency}
+            />
+            <StatBox
+              label="基准间隔"
+              value={`${service.frequency.baseInterval}秒`}
+            />
+            {service.frequency.isAdjusting && (
+              <StatBox
+                label="目标间隔"
+                value={`${service.frequency.targetInterval}秒`}
+              />
+            )}
+            <StatBox
+              label="连续失败"
+              value={`${service.frequency.consecutiveFailures}次`}
+              highlight={service.frequency.consecutiveFailures > 0}
+            />
+            <StatBox
+              label="连续成功"
+              value={`${service.frequency.consecutiveSuccesses}次`}
+              highlight={service.frequency.consecutiveSuccesses > 0}
+            />
+          </div>
+          {service.frequency.isHighFrequency && (
+            <div style={{
+              marginTop: 12, padding: 10,
+              background: '#fef3c7', borderRadius: 8,
+              fontSize: 12, color: '#92400e'
+            }}>
+              ⚠️ 当前处于高频检测模式，可能会增加目标服务的负载压力
+            </div>
+          )}
+        </div>
+      )}
 
       <div style={{
         display: 'grid',
@@ -90,7 +195,7 @@ function ServiceDetailPanel({ service, onClose }) {
           label="检测方法"
           value={service.type === 'tcp' ? 'TCP连接' : `${service.method} ${service.expectedStatus}`}
         />
-        <StatBox label="检测间隔" value={`${service.interval_seconds}秒`} />
+        <StatBox label="配置间隔" value={`${service.interval_seconds}秒`} />
         <StatBox label="超时时间" value={`${service.timeout_ms}ms`} />
         <StatBox
           label="检测次数"
@@ -124,14 +229,23 @@ function ServiceDetailPanel({ service, onClose }) {
   )
 }
 
-function StatBox({ label, value, mono }) {
+function StatBox({ label, value, mono, highlight }) {
   return (
-    <div style={{ background: '#f9fafb', padding: 14, borderRadius: 10 }}>
-      <div style={{ fontSize: 11, color: '#6b7280', marginBottom: 4 }}>{label}</div>
+    <div style={{
+      background: highlight ? '#fef3c7' : '#f9fafb',
+      padding: 14, borderRadius: 10,
+      border: highlight ? '1px solid #fbbf24' : 'none'
+    }}>
+      <div style={{
+        fontSize: 11,
+        color: highlight ? '#92400e' : '#6b7280',
+        marginBottom: 4
+      }}>{label}</div>
       <div style={{
         fontSize: 15, fontWeight: 600,
         fontFamily: mono ? 'monospace' : 'inherit',
-        wordBreak: 'break-all'
+        wordBreak: 'break-all',
+        color: highlight ? '#78350f' : 'inherit'
       }}>{value}</div>
     </div>
   )
